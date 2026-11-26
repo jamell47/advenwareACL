@@ -173,6 +173,7 @@ model User {
   refreshTokens   RefreshToken[]
   commissions     Commission[]
   withdrawals     Withdrawal[]
+  internshipApplications InternshipApplication[]
 
   @@index([email])
   @@index([phoneNumber])
@@ -370,6 +371,7 @@ model Payment {
   checkoutRequestId String?
   darajaResponse  Json?
   callbackData    Json?
+  paymentType     String? @default("INTERNSHIP_APPLICATION")
   confirmedAt     DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -648,6 +650,7 @@ model Organisation {
 
   refreshTokens OrganisationRefreshToken[]
   requests      OrganisationRequest[]
+  sessions      OrganisationSession[]
 
   @@index([email])
   @@index([status])
@@ -668,6 +671,21 @@ model OrganisationRefreshToken {
   @@map("organisation_refresh_tokens")
 }
 
+model OrganisationSession {
+  id             String       @id @default(uuid())
+  sessionId      String       @unique
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organisationId])
+  @@index([sessionId])
+  @@index([expiresAt])
+  @@map("organisation_sessions")
+}
+
 model OrganisationRequest {
   id             String                    @id @default(uuid())
   organisationId String
@@ -684,4 +702,49 @@ model OrganisationRequest {
   @@index([status])
   @@index([requestType])
   @@map("organisation_requests")
+}
+
+enum InternshipStatus {
+  PENDING
+  DRAFT
+  WITHDRAWN
+}
+
+model InternshipOpportunity {
+  id            String                @id @default(uuid())
+  title         String
+  organization  String
+  field         String
+  location      String
+  description   String?
+  requirements  String?
+  status        String                @default("PUBLISHED")
+  deadline      DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  applications InternshipApplication[]
+
+  @@index([status])
+  @@index([field])
+  @@index([location])
+  @@map("internship_opportunities")
+}
+
+model InternshipApplication {
+  id               String               @id @default(uuid())
+  applicationNumber String?             @unique
+  userId           String
+  opportunityId    String
+  user             User                 @relation(fields: [userId], references: [id])
+  opportunity      InternshipOpportunity @relation(fields: [opportunityId], references: [id])
+  status           String               @default("PENDING")
+  details          Json?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([userId])
+  @@index([opportunityId])
+  @@index([status])
+  @@map("internship_applications")
 }

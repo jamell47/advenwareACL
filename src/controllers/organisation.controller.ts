@@ -7,9 +7,6 @@ import { AuthenticatedOrganisationRequest } from "../middleware/organisationAuth
 export class OrganisationController {
   static async register(req: Request, res: Response, next: NextFunction) {
     try {
-      console.log("ORG REGISTER HEADERS:", JSON.stringify(req.headers));
-      console.log("ORG REGISTER BODY:", JSON.stringify(req.body));
-
       const result = await OrganisationService.register(req.body);
 
       await AuditLogService.log(
@@ -26,11 +23,7 @@ export class OrganisationController {
       res.status(201).json({
         success: true,
         message: "Organisation registered successfully",
-        data: {
-          organisation: result.organisation,
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
-        },
+        data: { organisation: result.organisation },
       });
     } catch (error) {
       next(error);
@@ -55,45 +48,27 @@ export class OrganisationController {
       res.status(200).json({
         success: true,
         message: "Login successful",
-        data: {
-          organisation: result.organisation,
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
-        },
+        data: { organisation: result.organisation, sessionId: result.sessionId },
       });
     } catch (error) {
       next(error);
     }
   }
 
-  static async refresh(req: Request, res: Response, next: NextFunction) {
+  static async logout(req: Request, res: Response) {
+    const authHeader = req.headers.authorization;
+    const sessionId = authHeader && authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : undefined;
+
     try {
-      const result = await OrganisationService.refresh(req.body.refreshToken);
-
-      res.status(200).json({
-        success: true,
-        message: "Token refreshed successfully",
-        data: {
-          accessToken: result.accessToken,
-          organisation: result.organisation,
-        },
-      });
-    } catch (error) {
-      next(error);
+      await OrganisationService.logout(sessionId);
+    } catch {
+      // Non-fatal: the client clears its local session regardless.
     }
-  }
 
-  static async logout(req: Request, res: Response, next: NextFunction) {
-    try {
-      await OrganisationService.logout(req.body.refreshToken);
-
-      res.status(200).json({
-        success: true,
-        message: "Logout successful",
-      });
-    } catch (error) {
-      next(error);
-    }
+    res.status(200).json({
+      success: true,
+      message: "Logout successful",
+    });
   }
 
   static async getMe(req: AuthenticatedOrganisationRequest, res: Response, next: NextFunction) {

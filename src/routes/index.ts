@@ -18,6 +18,7 @@ import organisationRequestAdminRoutes from "./organisationRequestAdmin.routes";
 import commissionRoutes from "./commission.routes";
 import withdrawalRoutes from "./withdrawal.routes";
 import reportRoutes from "./report.routes";
+import internshipRoutes from "../internship/routes/internship.routes";
 
 const router = Router();
 
@@ -40,5 +41,6 @@ router.use("/admin/organisation-requests", organisationRequestAdminRoutes);
 router.use("/commissions", commissionRoutes);
 router.use("/withdrawals", withdrawalRoutes);
 router.use("/reports", reportRoutes);
+router.use("/internship", internshipRoutes);
 
 export default router;

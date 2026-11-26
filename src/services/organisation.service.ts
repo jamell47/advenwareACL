@@ -1,6 +1,5 @@
 import { prisma } from "../config/prisma";
 import { BcryptUtil } from "../utils/bcrypt.util";
-import { JwtUtil } from "../utils/jwt.util";
 import { APIError } from "../middleware/errorHandler";
 import { StorageService } from "../utils/storage.util";
 import { AuditLogService } from "./auditLog.service";
@@ -23,26 +22,49 @@ interface LoginData {
 }
 
 export class OrganisationService {
-  private static readonly TOKEN_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+  private static readonly SESSION_EXPIRY_DAYS = 30;
 
-  private static hashToken(token: string): string {
-    return crypto.createHash("sha256").update(token).digest("hex");
+  private static generateSessionId(): string {
+    return crypto.randomBytes(32).toString("hex");
   }
 
-  private static async createRefreshToken(organisationId: string, refreshToken: string): Promise<void> {
-    // Invalidate any previous refresh token for this organisation (single active
-    // session). This guarantees the hash we store matches the token we return.
-    await prisma.organisationRefreshToken.deleteMany({ where: { organisationId } });
-    await prisma.organisationRefreshToken.create({
+  private static async createSession(organisationId: string): Promise<string> {
+    await prisma.organisationSession.deleteMany({ where: { organisationId } });
+
+    const sessionId = this.generateSessionId();
+
+    await prisma.organisationSession.create({
       data: {
-        tokenHash: this.hashToken(refreshToken),
+        sessionId,
         organisationId,
-        expiresAt: new Date(Date.now() + this.TOKEN_EXPIRY_MS),
+        expiresAt: new Date(Date.now() + this.SESSION_EXPIRY_DAYS * 24 * 60 * 60 * 1000),
       },
     });
+
+    return sessionId;
   }
 
-  static async register(data: RegisterData): Promise<{ organisation: any; accessToken: string; refreshToken: string }> {
+  static async validateSession(sessionId: string): Promise<any | null> {
+    const session = await prisma.organisationSession.findUnique({
+      where: { sessionId },
+      include: { organisation: true },
+    });
+
+    if (!session || session.expiresAt < new Date()) {
+      if (session) {
+        await prisma.organisationSession.delete({ where: { id: session.id } });
+      }
+      return null;
+    }
+
+    return this.format(session.organisation);
+  }
+
+  static async destroySession(sessionId: string): Promise<void> {
+    await prisma.organisationSession.deleteMany({ where: { sessionId } });
+  }
+
+  static async register(data: RegisterData): Promise<{ organisation: any }> {
     const existing = await prisma.organisation.findFirst({
       where: {
         OR: [
@@ -88,19 +110,6 @@ export class OrganisationService {
       },
     });
 
-    const accessToken = JwtUtil.generateAccessToken({
-      userId: organisation.id,
-      email: organisation.email ?? "",
-      role: "ORGANISATION",
-    });
-    const refreshToken = JwtUtil.generateRefreshToken({
-      userId: organisation.id,
-      email: organisation.email ?? "",
-      role: "ORGANISATION",
-    });
-
-    await this.createRefreshToken(organisation.id, refreshToken);
-
     await AuditLogService.log(
       "ORGANISATION_REGISTERED",
       undefined,
@@ -109,10 +118,10 @@ export class OrganisationService {
       `Organisation ${organisation.phone ?? organisation.id} registered`,
     );
 
-    return { organisation, accessToken, refreshToken };
+    return { organisation: this.format(organisation) };
   }
 
-  static async login(data: LoginData): Promise<{ organisation: any; accessToken: string; refreshToken: string }> {
+  static async login(data: LoginData): Promise<{ organisation: any; sessionId: string }> {
     const where: any = { OR: [] };
     if (data.email) where.OR.push({ email: data.email });
     if (data.phone) where.OR.push({ phone: data.phone });
@@ -149,18 +158,7 @@ export class OrganisationService {
       throw new APIError("Invalid email/phone or password", 401, "INVALID_CREDENTIALS");
     }
 
-    const accessToken = JwtUtil.generateAccessToken({
-      userId: organisation.id,
-      email: organisation.email ?? "",
-      role: "ORGANISATION",
-    });
-    const refreshToken = JwtUtil.generateRefreshToken({
-      userId: organisation.id,
-      email: organisation.email ?? "",
-      role: "ORGANISATION",
-    });
-
-    await this.createRefreshToken(organisation.id, refreshToken);
+    const sessionId = await this.createSession(organisation.id);
 
     await AuditLogService.log(
       "ORGANISATION_LOGIN",
@@ -170,40 +168,12 @@ export class OrganisationService {
       `Organisation ${organisation.phone ?? organisation.id} logged in`,
     );
 
-    return { organisation: this.format(organisation), accessToken, refreshToken };
+    return { organisation: this.format(organisation), sessionId };
   }
 
-  static async refresh(refreshToken: string): Promise<{ accessToken: string; organisation: any }> {
-    const decoded = JwtUtil.verifyRefreshToken(refreshToken);
-
-    if (decoded.type !== "refresh" || decoded.role !== "ORGANISATION") {
-      throw new APIError("Invalid token", 401, "INVALID_TOKEN");
-    }
-
-    const stored = await prisma.organisationRefreshToken.findUnique({
-      where: { tokenHash: this.hashToken(refreshToken) },
-      include: { organisation: true },
-    });
-
-    if (!stored || stored.revoked || stored.expiresAt < new Date()) {
-      throw new APIError("Invalid or expired refresh token", 401, "INVALID_REFRESH_TOKEN");
-    }
-
-    const accessToken = JwtUtil.generateAccessToken({
-      userId: stored.organisation.id,
-      email: stored.organisation.email ?? "",
-      role: "ORGANISATION",
-    });
-
-    return { accessToken, organisation: this.format(stored.organisation) };
-  }
-
-  static async logout(refreshToken: string): Promise<void> {
-    if (refreshToken) {
-      await prisma.organisationRefreshToken.updateMany({
-        where: { tokenHash: this.hashToken(refreshToken) },
-        data: { revoked: true },
-      });
+  static async logout(sessionId?: string): Promise<void> {
+    if (sessionId) {
+      await this.destroySession(sessionId);
     }
   }
 

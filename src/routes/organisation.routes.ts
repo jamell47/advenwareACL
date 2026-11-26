@@ -6,7 +6,6 @@ import { upload } from "../middleware/upload.middleware";
 import {
   OrganisationRegisterSchema,
   OrganisationLoginSchema,
-  OrganisationRefreshSchema,
   OrganisationUpdateMeSchema,
 } from "../schemas/organisation.schema";
 
@@ -16,16 +15,15 @@ const router = Router();
  * @swagger
  * tags:
  *   name: Organisations
- *   description: Self-service organisation authentication & profile
+ *   description: Self-service organisation authentication & profile (DB-backed sessions)
  */
 
-/** register/login/refresh/logout are public */
+/** register/login/logout are public (session is created on login) */
 router.post("/register", validate(OrganisationRegisterSchema), OrganisationController.register);
 router.post("/login", validate(OrganisationLoginSchema), OrganisationController.login);
-router.post("/refresh", validate(OrganisationRefreshSchema), OrganisationController.refresh);
-router.post("/logout", validate(OrganisationRefreshSchema), OrganisationController.logout);
+router.post("/logout", OrganisationController.logout);
 
-/** everything below requires a valid organisation access token */
+/** everything below requires a valid organisation session */
 router.use(authenticateOrganisation);
 
 router.get("/me", OrganisationController.getMe);
